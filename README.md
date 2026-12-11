@@ -17,9 +17,16 @@ Streaming Web3 RPC ingestion engine
 
 ## Docker
 
-Build must be done in [trunk-ingest](trunk-ingest)
+Docker Build must be done for [trunk-ingest](trunk-ingest)
 
 ```sbt trunk_ingest/docker:publishLocal```
+
+Publishing must be done from `root`:
+
+```
+VERSION=0.20.0 REPO=haas ../skel/tools/docker-push.sh aws
+```
+
 
 ## Sources
 
@@ -361,7 +368,7 @@ Example:
 Also possible to auto-discover blocks:
 
 ```
-./run-trunk.sh replay -e tx.extractor --block=rpc --filter=file://${TX_FILE} --batch=1 --block.throttle=5000
+./run-trunk.sh replay -e tx.extractor -f $ETH_RPC_URL --block=rpc --filter=file://${TX_FILE} --batch=1 --block.throttle=5000
 ```
 
 

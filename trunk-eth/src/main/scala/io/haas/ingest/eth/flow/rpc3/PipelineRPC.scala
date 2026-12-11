@@ -68,76 +68,31 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
 
   import EthRpcJson._
 
-  val cursor = new CursorBlock("BLOCK-eth")(config)
+  private val rpcHeaders: Map[String, String] = Map(
+    "content-type" -> "application/json",
+    // Ask server to gzip responses (requests-scala will transparently decompress).
+    "accept-encoding" -> config.compression
+  )
+
+  val cursor = new CursorBlock()(config)
+  implicit val uri:RpcURI = EthURI(config.feed,config.apiToken)
   
   val reorg = config.reorgFlow match {
     case "reorg1" => new ReorgBlock1(config.blockReorg)
     case "reorg2" => new ReorgBlock2(config.blockReorg)
     case _ => new ReorgBlock2(config.blockReorg)
   }
-
-  implicit val uri:RpcURI = EthURI(config.feed,config.apiToken)
-      
+        
   // ----- Source ----------------------------------------------------------------------------------------------------------------
   override def source(feed:String) = {
     feed.split("://").toList match {
       case _ if(uri.uri != "")  =>         
         
-        val blockStr = 
-          (config.block.split("://").toList match {
-            // start from latest and save to file
-            case "latest" :: file :: Nil => 
-              cursor.setFile(file).read()
-              "latest"
-            case "last" :: file :: Nil => 
-              cursor.setFile(file).read()
-              "latest"
-            case "latest" :: Nil =>  // use default file
-              cursor.setFile("").read()
-              "latest"
-
-            case "file" :: file :: Nil => cursor.setFile(file).read()
-            case "file" :: Nil => cursor.read()
-
-            case "list" :: file :: Nil => 
-              val data = os.read(os.Path(file,os.pwd))
-              val list = data.split("[\\n,]").filter(!_.isBlank).map(_.trim.toLong)
-              cursor.setList(list.toSeq)
-              list.head.toString
-
-            case "rpc" :: Nil => 
-              log.info(s"transactions=${config.filter} -> ${uri.uri}")
-              // use this option with filter with transactions and find out all blocks for those transactions
-              val bb0 = decodeBlocks[Long](config.filter,tx => EthUtil.toLong(tx.blockNumber))(config,uri.uri)
-              if(bb0.size == 0) {
-                log.error(s"blocks not found: ${config.filter}")
-                sys.exit(3)
-              }
-              val bb = bb0.sorted.distinct
-              cursor.setList(bb)
-              bb.head.toString
-
-            // start block and save to file (10://file.txt)
-            case block :: file :: Nil => cursor.setFile(file).read(); 
-              block
-
-            case _ => 
-              // supports a list of blocks
-              val bb = config.block.split(",").map(_.trim.toLong).sorted.toSeq
-              
-              if(bb.size > 1) 
-                cursor.setList(bb)
-
-              bb.head.toString
-          })
+        val blockStr = setCursorBlock(cursor,(txs: Seq[String]) => decodeBlocks[Long](txs,tx => EthUtil.toLong(tx.blockNumber))(config,uri.uri))
 
         val blockStart = blockStr.strip match {
           case "latest" =>
-            val json = s"""{
-                "jsonrpc":"2.0","method":"eth_blockNumber",
-                "params":[],
-                "id": 0
-              }""".trim.replaceAll("\\s+","")
+            val json = s"""{"jsonrpc":"2.0","method":"eth_blockNumber", "params":[],"id":0}"""
 
             val rsp = {
               log.info(s"Latest -> ${uri.uri}")
@@ -145,10 +100,10 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
               var rsp:Option[requests.Response] = None
               while(!rsp.isDefined)  {
                 rsp = try {
-                  Some(requests.post(uri.uri, data = json,headers = Map("content-type" -> "application/json")))
+                  Some(requests.post(uri.uri, data = json,headers = rpcHeaders))
                 } catch {
                   case e:Exception => 
-                    log.error(s"request latest block failed -> ${uri.uri}",e)
+                    log.error(s"failed to request latest block: ${uri.uri}",e)
                     Thread.sleep(config.throttle)
                     None
                 }              
@@ -167,7 +122,7 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
 
                 } catch {
                   case e:Exception =>
-                    log.error(s"failed to get block: ${body}",e)
+                    log.error(s"failed to decode block: ${body}",e)
                     sys.exit(3)
                     0
                 }
@@ -200,7 +155,6 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
 
         val sourceTick = Source.tick(
           FiniteDuration(10,TimeUnit.MILLISECONDS), 
-          //FiniteDuration(config.ingestCron.toLong,TimeUnit.SECONDS),
           FiniteDuration(config.throttle,TimeUnit.MILLISECONDS),
           s"${uri.uri}"
         )        
@@ -217,15 +171,12 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
         // ------- Flow ------------------------------------------------------------------------------------
         val sourceFlow = 
           sourceTick
-          .map(h => {
-            log.debug(s"Cron --> ${h}")
+          .map(h => {            
 
             // request latest block to know where we are from current            
-            val json = s"""{
-                "jsonrpc":"2.0","method":"eth_blockNumber",
-                "params":[],
-                "id": 0
-              }""".trim.replaceAll("\\s+","")
+            val json = s"""{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id": 0}"""
+
+            log.debug(s"Cron: ${h}: ${json} -> ${uri.uri}")
 
             val rsp = requests.post(uri.uri, data = json,headers = Map("content-type" -> "application/json"))
             val body = rsp.text()            
@@ -240,7 +191,13 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
             }
             
             val r = ujson.read(body)
-            val lastBlock = java.lang.Long.decode(r.obj("result").str).toLong
+            val lastBlock = try {
+              java.lang.Long.decode(r.obj("result").str).toLong
+            } catch {
+              case e:Exception =>
+                log.error(s"Failed to decode last block: '${body}': ${e.getMessage}")
+                throw e
+            }
             
             val currentBlock = cursor.get()
             log.info(s"Cursor: last=${lastBlock}, current=${currentBlock}, distance=${lastBlock - currentBlock}, lag=${config.blockLag}, reorg=${config.blockReorg}")
@@ -304,17 +261,17 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
               // log.info(s"--> ${blocks.toVector}")
 
               // if limit is specified, take the last limit
-              val blockForget = if(config.blockLimit > 0) blocks.takeRight(config.blockLimit) else blocks
+              val blockForget = if(config.blockLimit > 0) 
+                //blocks.takeRight(config.blockLimit) 
+                blocks.take(config.blockLimit) 
+              else 
+                blocks
 
               val ts0 = System.currentTimeMillis()
               val blocksReq = blockForget
                 .map(block => {
                   val blockHex = s"0x${block.toHexString}"
-                  s"""{
-                      "jsonrpc":"2.0","method":"eth_getBlockByNumber",
-                      "params":["${blockHex}",true],
-                      "id":0
-                    }""".trim.replaceAll("\\s+","")  
+                  s"""{"jsonrpc":"2.0","method":"eth_getBlockByNumber","params":["${blockHex}",true],"id":0}"""
                 })
 
               // if only 1 tx, don't batch (to be compatible with some weird RPC which don't support batch)
@@ -324,7 +281,7 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
                 s"""[${blocksReq.mkString(",")}]"""
 
               val batch = try {
-                val rsp = requests.post(uri.uri, data = json,headers = Map("content-type" -> "application/json"))                        
+                val rsp = requests.post(uri.uri, data = json,headers = rpcHeaders)
                 val body = rsp.text()
                 
                 rsp.statusCode match {
@@ -371,7 +328,7 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
                 reorgFlow(b)
               )
           }) 
-          .map(b => ByteString(b))          
+          .map(b => ByteString(b))
       
         // restarter for source 
         val sourceRestart = RestartSource.onFailuresWithBackoff(retrySettings.get) { () =>
@@ -383,23 +340,6 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
 
       case _ => super.source(feed)
     }
-  }
-
-  // override def sink() = {
-  //   super
-  //   .sink()
-  //   .recover {
-  //     case e: RuntimeException => e.getMessage
-  //   }
-  // }
-
-  def decodeSingle(rsp:String):Seq[String] = Seq(rsp)
-
-  def decodeBatch(rsp:String):Seq[String] = {
-    // ATTENTION !!!
-    // very inefficient, optimize with web3-proxy approach 
-    val jsonBatch = ujson.read(rsp)
-    jsonBatch.arr.map(a => a.toString()).toSeq
   }
     
 }

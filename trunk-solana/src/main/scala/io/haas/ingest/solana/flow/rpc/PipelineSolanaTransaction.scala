@@ -3,6 +3,7 @@ package io.haas.ingest.solana.flow.rpc
 import scala.jdk.CollectionConverters._
 import scala.concurrent.duration.{Duration,FiniteDuration}
 import com.typesafe.scalalogging.Logger
+import scala.collection.immutable.ArraySeq
 
 import akka.util.ByteString
 
@@ -17,6 +18,7 @@ import io.syspulse.skel.ingest.flow.Pipeline
 
 import spray.json._
 import DefaultJsonProtocol._
+import io.syspulse.skel.serde.ParqIgnore
 import io.syspulse.skel.serde.Parq._
 import com.github.mjakubowski84.parquet4s.{ParquetRecordEncoder,ParquetSchemaResolver}
 
@@ -26,14 +28,17 @@ import io.haas.ingest.Config
 
 import io.haas.ingest.solana.Block
 import io.haas.ingest.solana.Transaction
+import io.haas.ingest.solana.{TokBal,TokUI}
 import io.haas.ingest.solana.SolanaJson._
 
 import io.haas.ingest.solana.flow.rpc._
 import io.haas.ingest.solana.flow.rpc.SolanaRpcJson._
 
+object ParqTransactionIgnore extends skel.serde.ParqIgnore[Transaction] 
+import ParqTransactionIgnore._
 
 abstract class PipelineSolanaTransaction[E <: skel.Ingestable](config:Config)
-                                                     (implicit val fmtE:JsonFormat[E],parqEncoders:ParquetRecordEncoder[E],parsResolver:ParquetSchemaResolver[E]) extends 
+  (implicit val fmtE:JsonFormat[E],parqEncoders:ParquetRecordEncoder[E],parsResolver:ParquetSchemaResolver[E]) extends 
   PipelineSolana[RpcBlock,RpcBlock,E](config) {
     
   def apiSuffix():String = s"/transaction"
@@ -44,7 +49,13 @@ abstract class PipelineSolanaTransaction[E <: skel.Ingestable](config:Config)
       val b = bb.last.result.get
       latestTs.set(b.blockTime * 1000L)      
     }
-    bb.flatMap(_.result)
+
+    bb
+      .flatMap(_.result)
+      .map(b => {
+        log.info(s"Block[${b.parentSlot+1},${b.transactions.size},${data.size}]")
+        b
+      })      
   }
 
   def convert(tx:RpcBlock):RpcBlock = {
@@ -56,33 +67,62 @@ abstract class PipelineSolanaTransaction[E <: skel.Ingestable](config:Config)
 class PipelineTransaction(config:Config) extends PipelineSolanaTransaction[Transaction](config) {    
 
   def transform(block: RpcBlock): Seq[Transaction] = {
-    var i = 0;
-    val txx = block.transactions.flatMap(tx => {
-      tx.transaction.signatures.map( sig => {
-        val t = Transaction(
-          ts = Some(block.blockTime * 1000L),          
-          s = Some(block.parentSlot - 1),        
-          b = Some(block.blockHeight), 
-          
-          sig = sig,
-          acc = tx.transaction.message.accountKeys,
-          units = tx.meta.computeUnitsConsumed,
-          fee = tx.meta.fee,
-          logs = tx.meta.logMessages,
-          st = parseStatus(tx.meta.status),
+    var i = 0L
+        
+    val txx = block.transactions.map(tx => {
 
-          ver = tx.version.toString,
-            
-          i = Some(i), 
-        )        
-        i = i + 1
-        t
-      })      
-    })    
+      val innerIns: Array[RpcInstruction] =
+        tx.meta.innerInstructions
+          .getOrElse(Array.empty)
+          .sortBy(_.index)
+          .flatMap(_.instructions)
+
+      val t = Transaction(
+        ts = Some(block.blockTime * 1000L),
+        b = Some(block.parentSlot + 1),
+        h = Some(block.blockHeight),
+
+        acc = accountPubKeys(tx.transaction.message.accountKeys),
+        fee = tx.meta.fee,
+        err = tx.meta.err match {
+          case None => None
+          case Some(JsNull) => None
+          case Some(v) => Some(v.compactPrint)
+        },
+        used = tx.meta.computeUnitsConsumed,
+        cost = tx.meta.costUnits,
+        bal1 = Some(tx.meta.postBalances),
+        bal0 = Some(tx.meta.preBalances),
+        tok0 = Some(tx.meta.postTokenBalances.map(toTokBal)),
+        tok1 = Some(tx.meta.preTokenBalances.map(toTokBal)),
+        ins = tx.transaction.message.instructions ++ innerIns,
+        logs = tx.meta.logMessages.getOrElse(Array.empty[String]),
+
+        // One Solana transaction object with its canonical (first) signature.
+        sig = tx.transaction.signatures.headOption.getOrElse(""),
+
+        sta = parseStatus(tx.meta.status),
+
+        ver = tx.version match {
+          case Some(JsString(s)) => s
+          case Some(JsNumber(n)) => n.toString
+          case Some(JsNull) => "legacy"
+          case _ => "legacy"
+        },
+
+        i = Some(i),
+      )
+
+      i = i + 1
+      t
+    })
+
 
     // commit cursor
     cursor.commit(block.parentSlot + 1)
 
-    txx
+    log.debug(s"Block[${block.parentSlot+1},${block.transactions.size},${txx.size}]")
+
+    ArraySeq.unsafeWrapArray(txx)
   }    
 }

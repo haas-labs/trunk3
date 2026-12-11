@@ -71,7 +71,7 @@ object App extends skel.Server {
         // ArgString('_', "abi",s"directory with ABI jsons (format: NAME-0xaddress.json) (def=${d.abi}"),
 
         ArgString('d', "datastore",s"datastore dir (def: ${d.datastore})"),
-        ArgString('d', "datastore.intercept",s"Intercept datastore dir (def: ${d.datastoreIntercept})"),
+        ArgString('_', "datastore.intercept",s"Intercept datastore dir (def: ${d.datastoreIntercept})"),
 
         ArgLong('_', "block.throttle",s"Throttle between block batches (e.g. (def: ${d.blockThrottle}))"),
         ArgString('_', "block",s"Ingest from this block [<number>,latest,list://,file://,rpc] (def: ${d.block})"),
@@ -103,7 +103,8 @@ object App extends skel.Server {
         ArgString('_', "reorg.file",s"Reorg file (def: ${d.reorgFile})"),
 
         ArgString('_', "sim",s"Simulation mode (def: ${d.sim})"),
-        
+        ArgString('_', "options",s"Options (def: ${d.options})"),
+
         ArgParam("<params>",""),
 
         ArgCmd("server",s"Server"),
@@ -182,8 +183,9 @@ object App extends skel.Server {
       reorgFile = c.getString("reorg.file").getOrElse(d.reorgFile),
 
       sim = c.getSmartString("sim"),
+      options = c.getMap("options",d.options),
       
-      cmd = c.getCmd().getOrElse(d.cmd),      
+      cmd = c.getCmd().getOrElse(d.cmd),
       params = c.getParams(),
     )
 
@@ -232,15 +234,15 @@ object App extends skel.Server {
             Some(new eth.flow.raw.PipelineRaw(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
 
           // ethereum_etl compatible input !
-          case "block.etl" =>
+          case "block.ethereum_etl" =>
             Some(new eth.flow.etl.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
-          case "transaction.etl" =>
+          case "transaction.ethereum_etl" =>
             Some(new eth.flow.etl.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTx,config.output)))          
-          case "transfer.etl" | "token.etl" =>
+          case "transfer.ethereum_etl" | "token.ethereum_etl" =>
             Some(new eth.flow.etl.PipelineTokenTransfer(orf(config,config.feedTransfer,config.feed,config.outputTransfer,config.output)))
-          case "log.etl" | "event.etl" => 
+          case "log.ethereum_etl" | "event.ethereum_etl" => 
             Some(new eth.flow.etl.PipelineLog(orf(config,config.feedLog,config.feed,config.outputLog,config.output)))
-          case "tx.etl" =>
+          case "tx.ethereum_etl" =>
             Some(new eth.flow.etl.PipelineTx(orf(config,config.feedTx,config.feed,config.outputTx,config.output)))
           
           // Lake format
@@ -254,26 +256,7 @@ object App extends skel.Server {
             Some(new eth.flow.lake.PipelineEvent(orf(config,config.feedLog,config.feed,config.outputLog,config.output)))
           case "tx.lake" =>
             Some(new eth.flow.lake.PipelineTx(orf(config,config.feedTx,config.feed,config.outputTx,config.output)))
-
-          // Standard Web3 RPC 
-          case "block" | "block.eth" =>
-            if(config.feed.startsWith("ws://") || config.feed.startsWith("wss://"))
-              Some(new eth.flow.rpc3.PipelineWsBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
-            else
-              Some(new eth.flow.rpc3.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
-
-          case "tx" | "tx.eth" =>
-            Some(new eth.flow.rpc3.PipelineTx(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
-          case "transaction" | "transaction.eth" =>
-            Some(new eth.flow.rpc3.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
-          case "log" | "event" | "log.eth" | "event.eth" =>
-            Some(new eth.flow.rpc3.PipelineEvent(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
-          case "transfer" | "token" | "transafer.eth" | "token.eth" =>
-            Some(new eth.flow.rpc3.PipelineTokenTransfer(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
-          case "tx.extractor" =>
-            Some(new eth.flow.rpc3.PipelineTxETL(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           
-
           // ICP Rosetta API
           case "block.icp.rosetta" =>
             Some(new icp.flow.rosetta.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
@@ -303,34 +286,35 @@ object App extends skel.Server {
             Some(new vechain.flow.rpc.PipelineTx(orf(config,config.feedTransaction,config.feed,config.outputTx,config.output)))
 
           // Stellar
+          case "block" if config.feed.startsWith(stellar.StellarURI.PREFIX) =>
+            Some(new stellar.flow.horizon.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
           case "block.stellar" =>
             Some(new stellar.flow.horizon.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
+          case "transaction" if config.feed.startsWith(stellar.StellarURI.PREFIX) =>
+            Some(new stellar.flow.horizon.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           case "transaction.stellar" =>
             Some(new stellar.flow.horizon.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))          
+          case "tx" if config.feed.startsWith(stellar.StellarURI.PREFIX) =>
+            Some(new stellar.flow.horizon.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           case "tx.stellar" =>
             Some(new stellar.flow.horizon.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           // case "tx.stellar" =>
           //   Some(new stellar.flow.horizon.PipelineTx(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
 
           // Solana
-          case "block.solana" =>
+          case "block" if config.feed.startsWith(solana.SolanaURI.PREFIX) =>
             Some(new solana.flow.rpc.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
+          case "block.solana" =>
+            Some(new solana.flow.rpc.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))          
+          case "transaction" if config.feed.startsWith(solana.SolanaURI.PREFIX) =>
+            Some(new solana.flow.rpc.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
           case "transaction.solana" =>
             Some(new solana.flow.rpc.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
-
-          // Ethereum mempool
-          case "mempool" => 
-            if(config.feed.startsWith("ws://") || config.feed.startsWith("wss://")) 
-              Some(new eth.flow.rpc3.PipelineWsMempoolTx(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
-            else 
-              Some(new eth.flow.rpc3.PipelineMempoolTx(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
-                      
-          case "mempool.trace" => 
-            if(config.feed.startsWith("ws://") || config.feed.startsWith("wss://")) 
-              Some(new eth.flow.rpc3.PipelineWsMempoolTxTrace(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
-            else
-              Some(new eth.flow.rpc3.PipelineMempoolTxTrace(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
-
+          case "tx" if config.feed.startsWith(solana.SolanaURI.PREFIX) =>
+            Some(new solana.flow.rpc.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+          case "tx.solana" =>
+            Some(new solana.flow.rpc.PipelineTx(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+          
           case "ws.mempool" => 
             Some(new eth.flow.rpc3.PipelineWsMempoolTx(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
           case "ws.mempool.trace" => 
@@ -346,14 +330,48 @@ object App extends skel.Server {
           case "mempool.hash" | "ws.mempool.hash" => 
             Some(new eth.flow.rpc3.PipelineWsMempoolHash(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
 
-          // ICP Ledger API
-          case "block.btc" =>
+          case "block.btc" | "block.bitcoin" =>
             Some(new bitcoin.flow.rpc.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
-          case "tx.btc" =>
+          case "tx.btc" | "tx.bitcoin" =>
             Some(new bitcoin.flow.rpc.PipelineTx(orf(config,config.feedTx,config.feed,config.outputTx,config.output)))
-          case "block.mini.btc" =>
+          case "tx.extractor.btc" | "tx.extractor.bitcoin" =>
+            Some(new bitcoin.flow.rpc.PipelineTxExt(orf(config,config.feedTx,config.feed,config.outputTx,config.output)))
+          case "block.mini.btc" | "block.mini.bitcoin" =>
             import io.haas.ingest.bitcoin.flow.rpc.RpcJsonProtocol._            
             Some(new bitcoin.flow.rpc.PipelineRpcBlockMini(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))            
+
+          // Standard Web3 RPC 
+          case "block" | "block.eth" =>
+            if(config.feed.startsWith("ws://") || config.feed.startsWith("wss://"))
+              Some(new eth.flow.rpc3.PipelineWsBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
+            else
+              Some(new eth.flow.rpc3.PipelineBlock(orf(config,config.feedBlock,config.feed,config.outputBlock,config.output)))
+
+          case "tx" | "tx.eth" =>
+            Some(new eth.flow.rpc3.PipelineTx(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+          case "transaction" | "transaction.eth" =>
+            Some(new eth.flow.rpc3.PipelineTransaction(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+          case "log" | "event" | "log.eth" | "event.eth" =>
+            Some(new eth.flow.rpc3.PipelineEvent(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+          case "transfer" | "token" | "transafer.eth" | "token.eth" =>
+            Some(new eth.flow.rpc3.PipelineTokenTransfer(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+          case "tx.extractor" | "tx.ethereum" | "tx.etl" =>
+            Some(new eth.flow.rpc3.PipelineTxETL(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+          case "block.extractor" | "block.ethereum" | "block.etl" =>
+            Some(new eth.flow.rpc3.PipelineBlockETL(orf(config,config.feedTransaction,config.feed,config.outputTransaction,config.output)))
+
+          // Ethereum mempool
+          case "mempool" => 
+            if(config.feed.startsWith("ws://") || config.feed.startsWith("wss://")) 
+              Some(new eth.flow.rpc3.PipelineWsMempoolTx(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
+            else 
+              Some(new eth.flow.rpc3.PipelineMempoolTx(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
+                      
+          case "mempool.trace" => 
+            if(config.feed.startsWith("ws://") || config.feed.startsWith("wss://")) 
+              Some(new eth.flow.rpc3.PipelineWsMempoolTxTrace(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
+            else
+              Some(new eth.flow.rpc3.PipelineMempoolTxTrace(orf(config,config.feedMempool,config.feed,config.outputMempool,config.output)))
 
           case _ => 
             Console.err.println(s"Uknown entity: '${e}'");

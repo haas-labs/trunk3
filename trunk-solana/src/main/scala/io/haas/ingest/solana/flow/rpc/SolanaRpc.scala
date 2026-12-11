@@ -5,6 +5,10 @@ import com.typesafe.scalalogging.Logger
 import io.syspulse.skel.Ingestable
 import spray.json.JsArray
 import spray.json.JsObject
+import spray.json.JsValue
+
+import com.github.mjakubowski84.parquet4s.{BinaryValue,NullValue,SchemaDef,TypedSchemaDef,ValueCodecConfiguration,ValueEncoder}
+import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName.BINARY
 
 // {
 //   "jsonrpc": "2.0",
@@ -121,13 +125,13 @@ case class RpcReward(
 //   "Ok": null
 // }
 
-case class RpcErr(
+case class RpcInstructionError(
   `InstructionError`:Option[JsArray]
 )
 
 case class RpcStatus(
-  `Ok`: Option[String] = None,
-  `Err`: Option[JsObject] = None
+  `Ok`: Option[JsValue] = None,
+  `Err`: Option[JsValue] = None
 )
 
 case class RpcInnerInstruction(
@@ -143,7 +147,7 @@ case class RpcUiTokenAmount(
 )
 
 case class RpcPostTokenBalance(
-  accountIndex: Long,
+  accountIndex: Int,
   mint: String,
   owner: String,
   programId: String,
@@ -156,11 +160,13 @@ case class RpcPostTokenBalance(
 
 case class RpcMeta(
   computeUnitsConsumed: Long,
-  err: Option[JsObject],
+  costUnits: Long,
+  err: Option[JsValue],
   fee: Long,
-  innerInstructions: Array[RpcInnerInstruction],
-  loadedAddresses: RpcLoadedAddresses,
-  logMessages: Array[String],
+  innerInstructions: Option[Array[RpcInnerInstruction]],
+  loadedAddresses: Option[RpcLoadedAddresses],
+  logMessages: Option[Array[String]],
+  preBalances: Array[Long],
   postBalances: Array[Long],
   postTokenBalances: Array[RpcPostTokenBalance],
   preTokenBalances: Array[RpcPostTokenBalance],
@@ -174,17 +180,24 @@ case class RpcHeader(
   numRequiredSignatures: Int,
 )
 
+case class RpcParsedInstruction(
+  info: Option[JsObject],
+  `type`: String
+)
+
 case class RpcInstruction(
-  accounts: Array[Long],
-  data: String,
-  programIdIndex: Long,
+  accounts: Seq[String],
+  data: Option[String],
+  programIdIndex: Option[Long],
+  programId: Option[String],
+  program: Option[String],
+  parsed: Option[RpcParsedInstruction],
   stackHeight: Option[Long],
 )
 
-
 case class RpcMessage(
-  accountKeys: Array[String],
-  header: RpcHeader,
+  accountKeys: Array[JsValue],
+  header: Option[RpcHeader],
   instructions: Array[RpcInstruction],
   recentBlockhash: String
 )
@@ -198,14 +211,19 @@ case class RpcTransaction(
   meta: RpcMeta,
   transaction: RpcTransactionTx,
 
-  version: Any
+  // Solana RPC returns `"legacy"` as a string or a numeric value for newer transaction versions (e.g. 0).
+  // Keep it as JsValue to avoid fragile implicit coercions during spray-json parsing.
+  version: Option[JsValue] = None
 
   // block_number:Option[Long] = None, // NOT FROM RPC !!! used internally for streaming Block timestamp 
   // timestamp:Option[Long] = None // NOT FROM RPC !!! used internally for streaming Block timestamp 
 )  extends Ingestable
 
 
-case class RpcBlock(  
+// SlotHeight	Latest network progress / time	Sync status, RPC freshness
+// BlockHeight	Latest confirmed block count	Chain history, indexing
+// Explorers show SlotHeight as block number
+case class RpcBlock(
   blockHeight: Long,
   blockTime: Long,
   blockhash: String,
@@ -213,11 +231,47 @@ case class RpcBlock(
   previousBlockhash: String,
   
   transactions: Array[RpcTransaction],  
+  rewards: Option[Array[RpcReward]],
   
 ) extends Ingestable
 
 case class RpcBlockResult(  
   jsonrpc:String,  
   result:Option[RpcBlock],
-  id: Any
+  id: JsValue
 )
+
+
+//{"error":{"code":-32009,"message":"text"},"id":413393588,"jsonrpc":"2.0"}
+case class RpcErrorErr(
+  code: Int,
+  message: String
+)
+
+case class RpcError(
+  error: RpcErrorErr,
+  id: JsValue,
+  jsonrpc: String
+)
+
+// ========================================================================================
+// Parq ingorers for nested types
+// ========================================================================================
+object RpcInstruction {
+  // Keep schema simple: instruction is stored as a nullable string blob.
+  implicit val parquetValueEncoder: ValueEncoder[RpcInstruction] =
+    (i: RpcInstruction, _: ValueCodecConfiguration) => NullValue
+      //if (i == null) NullValue else BinaryValue(i.toString)
+
+  implicit val parquetSchema: TypedSchemaDef[RpcInstruction] =
+    SchemaDef.primitive(BINARY, required = false).typed[RpcInstruction]
+}
+
+object RpcParsedInstruction {
+  implicit val parquetValueEncoder: ValueEncoder[RpcParsedInstruction] =
+    (p: RpcParsedInstruction, _: ValueCodecConfiguration) => NullValue
+      //if (p == null) NullValue else BinaryValue(p.toString)
+
+  implicit val parquetSchema: TypedSchemaDef[RpcParsedInstruction] =
+    SchemaDef.primitive(BINARY, required = false).typed[RpcParsedInstruction]
+}

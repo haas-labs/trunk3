@@ -141,13 +141,27 @@ class PipelineTx(config:Config) extends PipelineRpcTx[Tx](config) {
         block = block,
 
         logs = logs.map( r => {
-          EventTx(
+          LogTx(
             EthUtil.toLong(r.logIndex).toInt,
             formatAddr(r.address,config.formatAddr),
             r.data,
             r.topics
           )
         }),
+
+        auth = tx.authorizationList.map(_.map(a => AuthTx(
+          formatAddr(a.address,config.formatAddr),
+          EthUtil.toBigInt(a.chainId),
+          EthUtil.toBigInt(a.nonce),
+          a.r,
+          a.s,
+          EthUtil.toLong(a.yParity).toInt
+        ))),
+
+        accs = tx.accessList.map(_.map(a => AccTx(
+          formatAddr(a.address,config.formatAddr),
+          a.storageKeys
+        ))),
 
         sim = config.sim
       )

@@ -22,10 +22,9 @@ object Dependencies {
     lazy val janinoVersion = "3.0.16" //"3.1.6" //"3.0.16"
     lazy val elastic4sVersion = "7.17.3"
 
-    lazy val skelVersion = "0.15.0"
-    lazy val extVersion = "0.16.0"
+    lazy val skelVersion = "0.20.0"    
 
-    lazy val appVersion = "0.16.0"
+    lazy val appVersion = "0.21.0"
     lazy val jarPrefix = ""
     
     lazy val appDockerRoot = "/app"
@@ -203,22 +202,22 @@ object Dependencies {
     val libSkelCrypto =       "io.syspulse"                     %% "skel-crypto"                    % skelVersion
     val libSkelIngest =       "io.syspulse"                     %% "skel-ingest"                    % skelVersion
     //val libSkelIngestFlow =   "io.syspulse"                     %% "ingest-flow"                    % skelVersion
-    val libSkelIngestElastic ="io.syspulse"                     %% "ingest-elastic"                 % skelVersion
+    // val libSkelIngestElastic ="io.syspulse"                     %% "ingest-elastic"                 % skelVersion
     val libSkelDSL =          "io.syspulse"                     %% "skel-dsl"                       % skelVersion
-    val libSkelNotify =       "io.syspulse"                     %% "skel-notify"                    % skelVersion
-    val libSkelNotifyCore =   "io.syspulse"                     %% "notify-core"                    % skelVersion
-    val libSkelCli =          "io.syspulse"                     %% "skel-cli"                       % skelVersion
-    val libSkelSerde =        "io.syspulse"                     %% "skel-serde"                     % skelVersion
+    // val libSkelNotify =       "io.syspulse"                     %% "skel-notify"                    % skelVersion
+    // val libSkelNotifyCore =   "io.syspulse"                     %% "notify-core"                    % skelVersion
+    // val libSkelCli =          "io.syspulse"                     %% "skel-cli"                       % skelVersion
+    // val libSkelSerde =        "io.syspulse"                     %% "skel-serde"                     % skelVersion
     val libSkelOdometer =     "io.syspulse"                     %% "skel-odometer"                  % skelVersion
     val libSkelBlockchainCore="io.syspulse"                     %% "blockchain-core"                % skelVersion
     val libSkelBlockchainEvm ="io.syspulse"                     %% "blockchain-evm"                 % skelVersion
     val libSkelBlockchainTron ="io.syspulse"                    %% "blockchain-tron"                % skelVersion
     
-    val libSkelSyslogCore =   "io.syspulse"                     %% "syslog-core"                    % skelVersion
-    val libSkelJobCore =      "io.syspulse"                     %% "job-core"                       % skelVersion
+    // val libSkelSyslogCore =   "io.syspulse"                     %% "syslog-core"                    % skelVersion
+    // val libSkelJobCore =      "io.syspulse"                     %% "job-core"                       % skelVersion
     
-    val libEthAbi =           "com.github.lbqds"                %% "ethabi"                         % "0.4.1"
+    val libEthAbi =           "com.github.lbqds"                %% "ethabi"                         % "0.5.1"
 
-    val libExtCore =          "io.hacken"                       %% "ext-core"                       % extVersion
+    //val libExtCore =          "io.hacken"                       %% "ext-core"                       % extVersion
   }
   

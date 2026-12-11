@@ -17,19 +17,24 @@ import io.syspulse.skel.ingest.flow.Pipeline
 
 import spray.json._
 import DefaultJsonProtocol._
-import io.syspulse.skel.serde.Parq._
-import com.github.mjakubowski84.parquet4s.{ParquetRecordEncoder,ParquetSchemaResolver}
 
 import java.util.concurrent.TimeUnit
 
 import io.haas.ingest.Config
 
-import io.haas.ingest.solana.Block
-import io.haas.ingest.solana.SolanaJson._
-
 import io.haas.ingest.solana.flow.rpc._
 import io.haas.ingest.solana.flow.rpc.SolanaRpcJson._
 
+import io.haas.ingest.solana.{Block,Reward,Transaction}
+import io.haas.ingest.solana.SolanaJson._
+
+// import io.syspulse.skel.serde.ParqIgnore
+import com.github.mjakubowski84.parquet4s.{ParquetRecordEncoder,ParquetSchemaResolver}
+
+import io.syspulse.skel.serde.Parq._
+
+object ParqBlockIgnore extends skel.serde.ParqIgnore[Block] 
+import ParqBlockIgnore._
 
 abstract class PipelineSolanaBlock[E <: skel.Ingestable](config:Config)
                                                      (implicit val fmtE:JsonFormat[E],parqEncoders:ParquetRecordEncoder[E],parsResolver:ParquetSchemaResolver[E]) extends 
@@ -61,19 +66,19 @@ class PipelineBlock(config:Config) extends PipelineSolanaBlock[Block](config) {
     val b = block
 
     val blk = Block(
-      ts = b.blockTime * 1000L,
-      s = b.parentSlot + 1,
-      i = b.blockHeight,
-      s0 = b.parentSlot,
-            
+      ts = b.blockTime * 1000L,      
+      b = b.parentSlot + 1,
+      h = b.blockHeight,
+
       hash = b.blockhash,            
       phash = b.previousBlockhash,
       
-      tx = None
+      tx = None,
+      rw = b.rewards.map(rw => rw.map(r => Reward(r.commission,r.lamports,r.postBalance,r.pubkey,r.rewardType)))
     )
 
     // ATTENTION: commit cursor to parent slot + 1
-    cursor.commit(blk.s)
+    cursor.commit(blk.b)
 
     Seq(blk)
   }    

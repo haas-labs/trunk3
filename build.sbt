@@ -23,6 +23,9 @@ test / fork := true
 run / fork := true
 run / connectInput := true
 
+// inject envs into tests
+Test / envVars := sys.env.toMap
+
 enablePlugins(JavaAppPackaging)
 enablePlugins(DockerPlugin)
 enablePlugins(AshScriptPlugin)
@@ -132,12 +135,28 @@ val sharedConfig = Seq(
       "confluent repo"     at "https://packages.confluent.io/maven/",
       "consensys repo"     at "https://artifacts.consensys.net/public/maven/maven/",
       "consensys teku"     at "https://artifacts.consensys.net/public/teku/maven/",
+      "mchv"               at "https://mvn.mchv.eu/repository/mchv/",
 
       "jitpack"            at "https://jitpack.io"
     ),
     
     // needed to fix error with quill-jasync
-    libraryDependencySchemes += "org.scala-lang.modules" %% "scala-java8-compat" % VersionScheme.Always
+    libraryDependencySchemes += "org.scala-lang.modules" %% "scala-java8-compat" % VersionScheme.Always,
+
+    // ----------------------- Bloop specific settings -------------------------------------------
+    // Add conf/ directory to classpath for running (NOT packaged in JAR)
+    Compile / unmanagedClasspath += Attributed.blank(baseDirectory.value / "conf"),
+    Runtime / unmanagedClasspath += Attributed.blank(baseDirectory.value / "conf"),
+
+    // Set working directory to project directory (not workspace root) for Bloop
+    run / javaOptions := {
+      val base = baseDirectory.value
+      Seq(s"-Duser.dir=$base")
+    },
+    Compile / javaOptions := {
+      val base = baseDirectory.value
+      Seq(s"-Duser.dir=$base")
+    }, 
   )
 
 val sharedConfigAssembly = Seq(
@@ -236,12 +255,13 @@ lazy val root = (project in file("."))
     trunk_pipe,
     trunk_eth,
     // trunk_icp,
-    // trunk_vechain,
+    // trunk_vechain,``
     // trunk_stellar,
     // trunk_stark,
-    // trunk_solana,
     trunk_intercept,
     trunk_ingest,
+    trunk_bitcoin,
+    trunk_solana,
   )
   .dependsOn(
     trunk_core,
@@ -251,9 +271,10 @@ lazy val root = (project in file("."))
     // trunk_vechain,
     // trunk_stellar,
     // trunk_stark,
-    // trunk_solana,
     trunk_intercept,
-    trunk_ingest,    
+    trunk_ingest,
+    trunk_bitcoin,
+    trunk_solana,
   )
   .disablePlugins(sbtassembly.AssemblyPlugin) // this is needed to prevent generating useless assembly and merge error
   .settings(
@@ -288,7 +309,6 @@ lazy val trunk_pipe = (project in file("trunk-pipe"))
           libSkelIngest,
           libSkelDSL,
           libSkelBlockchainCore,
-          libExtCore,
 
           libUUID, 
           libScalaTest % "test"
@@ -304,7 +324,7 @@ lazy val trunk_eth = (project in file("trunk-eth"))
       libraryDependencies ++= 
         Seq(
           libSkelCore,
-          libSkelSerde,
+          // libSkelSerde,
           libSkelBlockchainEvm,
           libSkelBlockchainTron,
           libSkelIngest,          
@@ -459,6 +479,8 @@ lazy val trunk_ingest = (project in file("trunk-ingest"))
     trunk_intercept
   )
   .enablePlugins(JavaAppPackaging)
+  .enablePlugins(DockerPlugin)
+  .enablePlugins(AshScriptPlugin)
   .settings (
     sharedConfig,
     sharedConfigAssembly,
@@ -471,11 +493,11 @@ lazy val trunk_ingest = (project in file("trunk-ingest"))
       libSkelCore,
       libSkelIngest,      
       libSkelDSL,
-      libSkelNotify,
+      // libSkelNotify,
       libUpickleLib,
 
-      libCsv,
-      libSkelSerde,
+      // libCsv,
+      // libSkelSerde,
 
       libSkelCrypto,
       libEthAbi,      

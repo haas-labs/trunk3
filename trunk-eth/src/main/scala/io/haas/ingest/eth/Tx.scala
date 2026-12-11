@@ -30,7 +30,10 @@ case class Tx(
   p0: Option[BigInt],       // price Effective
 
   block:Block,
-  logs: Array[EventTx],
+  logs: Array[LogTx],
+
+  auth: Option[Array[AuthTx]] = None, // EIP-7702 authorizationList
+  accs: Option[Array[AccTx]] = None,  // EIP-2930 accessList
 
   sim:Option[String] = None, // sim
 

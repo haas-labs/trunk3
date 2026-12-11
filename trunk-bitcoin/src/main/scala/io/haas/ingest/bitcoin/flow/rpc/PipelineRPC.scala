@@ -207,7 +207,13 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
             log.info(s"--> ${blocks}")
 
             val blockHashes = {
-              askBlockHashes(uri,if(config.blockLimit > 0) blocks.takeRight(config.blockLimit) else blocks)
+              askBlockHashes(uri,
+                if(config.blockLimit > 0) 
+                  //blocks.takeRight(config.blockLimit) 
+                  blocks.take(config.blockLimit)
+                else 
+                  blocks
+              )
             }
 
             // if limit is specified, take the last limit
@@ -238,14 +244,14 @@ abstract class PipelineRPC[T,O <: skel.Ingestable,E <: skel.Ingestable]
     }
   }
 
-  def decodeSingle(rsp:String):Seq[String] = Seq(rsp)
+  // def decodeSingle(rsp:String):Seq[String] = Seq(rsp)
 
-  def decodeBatch(rsp:String):Seq[String] = {
-    // ATTENTION !!!
-    // very inefficient, optimize with web3-proxy approach 
-    val jsonBatch = ujson.read(rsp)
-    jsonBatch.arr.map(a => a.toString()).toSeq
-  }
+  // def decodeBatch(rsp:String):Seq[String] = {
+  //   // ATTENTION !!!
+  //   // very inefficient, optimize with web3-proxy approach 
+  //   val jsonBatch = ujson.read(rsp)
+  //   jsonBatch.arr.map(a => a.toString()).toSeq
+  // }
 
   def askLastBlock(uri:BitcoinURI,retry:Int = Int.MaxValue):Long = {
     val url = uri.url
